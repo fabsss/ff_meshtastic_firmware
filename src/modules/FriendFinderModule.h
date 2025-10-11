@@ -27,7 +27,8 @@ enum class FriendFinderState : uint8_t {
     BEING_TRACKED,
     FRIEND_MAP,
     COMPASS_SCREEN,
-    TRACKING_SPOOFED_TARGET
+    TRACKING_SPOOFED_TARGET,
+    TRACKING_PLACE
 };
 
 class FriendFinderModule
@@ -49,6 +50,19 @@ public:
     };
     static constexpr int MAX_FRIENDS = 8;
 
+    struct SavedPlace {
+        char name[24];
+        int32_t latitude_i;
+        int32_t longitude_i;
+        bool used;
+    };
+    static constexpr int MAX_PLACES = 8;
+
+    const SavedPlace& getSavedPlace(int index) const;
+    void saveCurrentPlace();
+    void deletePlace(int listIndex);
+    void startTrackingPlace(int listIndex);
+
     // ---- Public API for MenuHandler ----
     int getUsedFriendsCount() const;
     const FriendRecord& getFriendRecord(int slot) const;
@@ -64,6 +78,8 @@ public:
                                    meshtastic_FriendFinder *ff) override;
     void    setup() override;
     int32_t runOnce() override;
+
+    
 
 #if HAS_SCREEN
     bool wantUIFrame() override {
@@ -98,9 +114,18 @@ private:
     int getFriendSlotByListIndex(int listIdx) const;
     
 private:
+
+    SavedPlace places_[MAX_PLACES]{};
+    void loadPlaces();
+    void savePlaces();
+
     FriendFinderState currentState = FriendFinderState::IDLE;
     FriendFinderState previousState = FriendFinderState::IDLE;
     int spoofedDirection = 0;
+
+    int32_t targetLat_i = 0;
+    int32_t targetLon_i = 0;
+    char    targetName[24] = {0};
     
     uint32_t          targetNodeNum = 0;
     meshtastic_FriendFinder lastFriendData {};

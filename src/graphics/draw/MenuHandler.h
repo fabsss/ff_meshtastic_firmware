@@ -48,6 +48,10 @@ class menuHandler
         friend_finder_pairing_menu,
         friend_finder_spoof_session_menu,
         friend_finder_clear_cal_confirm,
+        friend_finder_dev_tools_menu,
+        friend_finder_places_menu,        
+        friend_finder_place_action_menu,
+        friend_finder_spoof_test_menu 
 
     };
     static screenMenus menuQueue;
@@ -95,7 +99,11 @@ class menuHandler
     static void friendFinderPairingMenu();
     static void friendFinderSpoofSessionMenu();
     static void friendFinderClearCalConfirmMenu();
-    
+    static void friendFinderDevToolsMenu();
+    static void friendFinderPlacesMenu();
+    static void friendFinderPlaceActionMenu();
+    static void friendFinderSpoofTestMenu();
+
   private:
     static void saveUIConfig();
     static void keyVerificationInitMenu();

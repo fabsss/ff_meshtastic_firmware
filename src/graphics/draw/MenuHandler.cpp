@@ -1175,17 +1175,9 @@ void menuHandler::friendFinderBaseMenu()
     options.push_back("Back");
     options.push_back("Start Pairing");
     options.push_back("Track a Friend");
-    //options.push_back("Friend Map");
-    options.push_back("Compass Cal");
-
-    // if (friendFinderModule) {
-    //     options.push_back(std::string("Spoof Test: ") + (friendFinderModule->spoofModeEnabled ? "ON" : "OFF"));
-    //     if (friendFinderModule->forceNoMagnetometerView) {
-    //         options.push_back("Mag Sim: ON");
-    //     } else {
-    //         options.push_back("Mag Sim: OFF");
-    //     }
-    // }
+    options.push_back("Saved Places"); 
+    options.push_back("Compass Cal"); 
+    options.push_back("Dev Tools");
 
     for(const auto& option : options) {
         pointers.push_back(option.c_str());
@@ -1209,28 +1201,15 @@ void menuHandler::friendFinderBaseMenu()
                     screen->runNow();
                 }
             }
-        } else if (selected == 3) { // Compass Cal
+        } else if (selected == 3) { // Saved Places
+            menuQueue = friend_finder_places_menu;
+            screen->runNow();
+        } else if (selected == 4) { // Compass Cal
             if (friendFinderModule) friendFinderModule->setState(FriendFinderState::COMPASS_SCREEN);
-        } 
-
-        // The following options are currently disabled. Friend map needs more work.
-        // Spoof test and mag sim are developer tools and not intended for general use.
-        // else if (selected == 4) { // Friend Map
-        //     if (friendFinderModule) friendFinderModule->setState(FriendFinderState::FRIEND_MAP);
-        // } else if (selected == 5) { // Spoof Test Toggle
-        //     if (friendFinderModule) {
-        //         friendFinderModule->spoofModeEnabled = !friendFinderModule->spoofModeEnabled;
-        //         menuQueue = friend_finder_base_menu; // Refresh menu
-        //         screen->runNow();
-        //     }
-        // } else if (selected == 6) { // Mag Sim Toggle
-        //     if (friendFinderModule) {
-        //         friendFinderModule->forceNoMagnetometerView = !friendFinderModule->forceNoMagnetometerView;
-        //         menuQueue = friend_finder_base_menu; // Refresh menu
-        //         screen->runNow();
-        //     }
-        // }
-
+        } else if (selected == 5) { // Dev Tools
+            menuQueue = friend_finder_dev_tools_menu;
+            screen->runNow();
+        }
     };
     screen->showOverlayBanner(bannerOptions);
 }
@@ -1238,67 +1217,40 @@ void menuHandler::friendFinderBaseMenu()
 
 void menuHandler::friendFinderListMenu()
 {
-    if (!friendFinderModule) {
-        return;
-    }
+    if (!friendFinderModule) return;
 
     static std::vector<std::string> names;
     static std::vector<const char *> pointers;
     names.clear();
     pointers.clear();
 
-    BannerOverlayOptions bannerOptions;
-
-    if (friendFinderModule->spoofModeEnabled) {
-        // Spoof Mode: Show fake targets for testing
-        names.push_back("Back");
-        names.push_back("Track North");
-        names.push_back("Track East");
-        names.push_back("Track South");
-        names.push_back("Track West");
-
-        bannerOptions.message = "Spoof Test Target";
-        bannerOptions.bannerCallback = [](int selected) -> void {
-            if (selected == 0) { // Back
-                menuQueue = friend_finder_base_menu;
-                screen->runNow();
-            } else { // Track a direction (North=1, East=2, etc.)
-                if (friendFinderModule) {
-                    // Pass the direction index (0 for North, 1 for East, etc.)
-                    friendFinderModule->startSpoofedTracking(selected - 1);
-                }
-            }
-        };
-    } else {
-        // Normal Mode: Show real friends
-        names.push_back("Back");
-        for (int i = 0; i < FriendFinderModule::MAX_FRIENDS; ++i) {
-            const auto &f = friendFinderModule->getFriendRecord(i);
-            if (f.used) {
-                names.push_back(friendFinderModule->getNodeName(f.node));
-            }
+    // This menu now ONLY shows real friends. The spoof logic is removed.
+    names.push_back("Back");
+    for (int i = 0; i < FriendFinderModule::MAX_FRIENDS; ++i) {
+        const auto &f = friendFinderModule->getFriendRecord(i);
+        if (f.used) {
+            names.push_back(friendFinderModule->getNodeName(f.node));
         }
-
-        bannerOptions.message = "Track a Friend";
-        bannerOptions.bannerCallback = [](int selected) -> void {
-            if (selected == 0) { // Back
-                menuQueue = friend_finder_base_menu;
-                screen->runNow();
-            } else {
-                selectedFriendListIndex = selected; // Store the 1-based list index
-                menuQueue = friend_finder_list_action_menu;
-                screen->runNow();
-            }
-        };
     }
 
-    // Populate the C-style string pointers for the banner
     for (const auto &name : names) {
         pointers.push_back(name.c_str());
     }
 
+    BannerOverlayOptions bannerOptions;
+    bannerOptions.message = "Track a Friend";
     bannerOptions.optionsArrayPtr = pointers.data();
     bannerOptions.optionsCount = pointers.size();
+    bannerOptions.bannerCallback = [](int selected) -> void {
+        if (selected == 0) { // Back
+            menuQueue = friend_finder_base_menu;
+            screen->runNow();
+        } else {
+            selectedFriendListIndex = selected; // Store the 1-based list index
+            menuQueue = friend_finder_list_action_menu;
+            screen->runNow();
+        }
+    };
     screen->showOverlayBanner(bannerOptions);
 }
 
@@ -1533,6 +1485,128 @@ void menuHandler::friendFinderClearCalConfirmMenu()
     screen->showOverlayBanner(bannerOptions);
 }
 
+void menuHandler::friendFinderDevToolsMenu()
+{
+    static const char *optionsArray[] = {"Back", "Run Spoof Test"};
+    BannerOverlayOptions bannerOptions;
+    bannerOptions.message = "Developer Tools";
+    bannerOptions.optionsArrayPtr = optionsArray;
+    bannerOptions.optionsCount = 2;
+    bannerOptions.bannerCallback = [](int selected) -> void {
+        if (selected == 0) { // Back
+            menuQueue = friend_finder_base_menu;
+            screen->runNow();
+        } else if (selected == 1) { // Run Spoof Test
+            menuQueue = friend_finder_spoof_test_menu;
+            screen->runNow();
+        }
+    };
+    screen->showOverlayBanner(bannerOptions);
+}
+
+void menuHandler::friendFinderPlacesMenu()
+{
+    if (!friendFinderModule) return;
+
+    static std::vector<std::string> options;
+    static std::vector<const char *> pointers;
+    options.clear();
+    pointers.clear();
+
+    options.push_back("Back");
+    options.push_back("Save Current Location");
+
+    for (int i = 0; i < FriendFinderModule::MAX_PLACES; ++i) {
+        const auto &place = friendFinderModule->getSavedPlace(i);
+        if (place.used) {
+            options.push_back(place.name);
+        } else {
+            options.push_back(std::string("Empty Slot ") + std::to_string(i + 1));
+        }
+    }
+
+    for (const auto &option : options) {
+        pointers.push_back(option.c_str());
+    }
+
+    BannerOverlayOptions bannerOptions;
+    bannerOptions.message = "Saved Places";
+    bannerOptions.optionsArrayPtr = pointers.data();
+    bannerOptions.optionsCount = pointers.size();
+    bannerOptions.bannerCallback = [](int selected) -> void {
+        if (selected == 0) { // Back
+            menuQueue = friend_finder_base_menu;
+            screen->runNow();
+        } else if (selected == 1) { // Save Current Location
+            if (friendFinderModule) friendFinderModule->saveCurrentPlace();
+            // Refresh the menu after saving
+            menuQueue = friend_finder_places_menu;
+            screen->runNow();
+        } else { // An existing place was selected
+            selectedFriendListIndex = selected - 2; // Store the 0-based index
+            menuQueue = friend_finder_place_action_menu;
+            screen->runNow();
+        }
+    };
+    screen->showOverlayBanner(bannerOptions);
+}
+
+void menuHandler::friendFinderPlaceActionMenu()
+{
+    if (!friendFinderModule) return;
+    
+    const auto &place = friendFinderModule->getSavedPlace(selectedFriendListIndex);
+
+    static const char *optionsArray[] = {"Back", "Track", "Delete"};
+    BannerOverlayOptions bannerOptions;
+
+    if (!place.used) {
+        // This case should not be hit if menu is right, but as a safeguard
+        screen->showSimpleBanner("Slot is empty", 1200);
+        menuQueue = friend_finder_places_menu;
+        screen->runNow();
+        return;
+    }
+    
+    bannerOptions.message = place.name;
+    bannerOptions.optionsArrayPtr = optionsArray;
+    bannerOptions.optionsCount = 3;
+    bannerOptions.bannerCallback = [](int selected) -> void {
+        if (selected == 0) { // Back
+            menuQueue = friend_finder_places_menu;
+            screen->runNow();
+        } else if (selected == 1) { // Track
+            if (friendFinderModule) friendFinderModule->startTrackingPlace(selectedFriendListIndex);
+        } else if (selected == 2) { // Delete
+            if (friendFinderModule) friendFinderModule->deletePlace(selectedFriendListIndex);
+            menuQueue = friend_finder_places_menu; // Refresh list
+            screen->runNow();
+        }
+    };
+    screen->showOverlayBanner(bannerOptions);
+}
+
+void menuHandler::friendFinderSpoofTestMenu()
+{
+    static const char *optionsArray[] = {"Back", "Track North", "Track East", "Track South", "Track West"};
+    BannerOverlayOptions bannerOptions;
+    bannerOptions.message = "Run Spoof Test";
+    bannerOptions.optionsArrayPtr = optionsArray;
+    bannerOptions.optionsCount = 5;
+    bannerOptions.bannerCallback = [](int selected) -> void {
+        if (selected == 0) { // Back
+            menuQueue = friend_finder_dev_tools_menu;
+            screen->runNow();
+        } else { // Track a direction (North=1, East=2, etc.)
+            if (friendFinderModule) {
+                // Pass the direction index (0 for North, 1 for East, etc.)
+                friendFinderModule->startSpoofedTracking(selected - 1);
+            }
+        }
+    };
+    screen->showOverlayBanner(bannerOptions);
+}
+
 
 void menuHandler::handleMenuSwitch(OLEDDisplay *display)
 {
@@ -1661,6 +1735,19 @@ void menuHandler::handleMenuSwitch(OLEDDisplay *display)
     case friend_finder_clear_cal_confirm:
         friendFinderClearCalConfirmMenu();
         break;
+    case friend_finder_dev_tools_menu:
+        friendFinderDevToolsMenu();
+        break;
+    case friend_finder_places_menu:         
+        friendFinderPlacesMenu();
+        break;
+    case friend_finder_place_action_menu:   
+        friendFinderPlaceActionMenu();
+        break;       
+    case friend_finder_spoof_test_menu:
+        friendFinderSpoofTestMenu();
+        break;
+
     }
     
     menuQueue = menu_none;

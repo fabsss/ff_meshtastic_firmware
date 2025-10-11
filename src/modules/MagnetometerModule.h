@@ -15,20 +15,20 @@
   #define MAGMOD_HAVE_NVS 0
 #endif
 
-// ------------ Active bus pins (Heltec V3 defaults) ------------
+// ------------ Active bus pins are defined in variant.h ------------
 // NOTE: The platform firmware already starts these two I2C masters at boot.
-#ifndef I2C0_SDA_PIN   // Wire (I2C0)
-#define I2C0_SDA_PIN 41
+#ifndef I2C0_SDA_PIN   // Wire (I2C0) - Primary bus, usually for the screen
+#define I2C0_SDA_PIN I2C_SDA
 #endif
 #ifndef I2C0_SCL_PIN
-#define I2C0_SCL_PIN 42
+#define I2C0_SCL_PIN I2C_SCL
 #endif
 
-#ifndef I2C1_SDA_PIN   // Wire1 (I2C1)
-#define I2C1_SDA_PIN 17
+#ifndef I2C1_SDA_PIN   
+#define I2C1_SDA_PIN I2C_SDA1
 #endif
 #ifndef I2C1_SCL_PIN
-#define I2C1_SCL_PIN 18
+#define I2C1_SCL_PIN I2C_SCL1
 #endif
 // --------------------------------------------------------------
 

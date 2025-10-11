@@ -110,6 +110,7 @@ FriendFinderModule::FriendFinderModule()
     }
 
     loadFriends();
+    loadPlaces();
 }
 
 void FriendFinderModule::setup() {
@@ -167,7 +168,7 @@ void FriendFinderModule::loadFriends() {
     }
 
 #if FF_HAVE_NVS
-    if (!g_prefs.begin("ffinder", false)) {
+    if (!g_prefs.begin("ffinder", true)) {
         LOG_WARN("[FriendFinder] NVS open failed; friends in RAM only");
         return;
     }
@@ -188,6 +189,85 @@ void FriendFinderModule::saveFriends() {
     g_prefs.putBytes("friends", friends_, sizeof(friends_));
     g_prefs.end();
 #endif
+}
+
+void FriendFinderModule::loadPlaces() {
+    for (auto &p : places_) p = {};
+#if FF_HAVE_NVS
+    if (!g_prefs.begin("ffinder", true)) return;
+    size_t sz = g_prefs.getBytesLength("places");
+    if (sz == sizeof(places_)) {
+        g_prefs.getBytes("places", places_, sizeof(places_));
+        LOG_INFO("[FriendFinder] Loaded %u bytes of saved places", (unsigned)sz);
+    }
+    g_prefs.end();
+#endif
+}
+
+void FriendFinderModule::savePlaces() {
+#if FF_HAVE_NVS
+    if (!g_prefs.begin("ffinder", false)) return;
+    g_prefs.putBytes("places", places_, sizeof(places_));
+    g_prefs.end();
+#endif
+}
+
+const FriendFinderModule::SavedPlace& FriendFinderModule::getSavedPlace(int index) const {
+    return places_[index];
+}
+
+void FriendFinderModule::saveCurrentPlace() {
+    if (!gpsStatus->getHasLock()) {
+        screen->showSimpleBanner("No GPS lock to save", 1200);
+        return;
+    }
+    int slot = -1;
+    for (int i = 0; i < MAX_PLACES; ++i) {
+        if (!places_[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == -1) {
+        screen->showSimpleBanner("All place slots are full", 1200);
+        return;
+    }
+
+    places_[slot].used = true;
+    places_[slot].latitude_i = gpsStatus->getLatitude();
+    places_[slot].longitude_i = gpsStatus->getLongitude();
+    snprintf(places_[slot].name, sizeof(places_[slot].name), "Place %d", slot + 1);
+    
+    savePlaces();
+    char bannerMsg[48];
+    snprintf(bannerMsg, sizeof(bannerMsg), "Location saved to %s", places_[slot].name);
+    screen->showSimpleBanner(bannerMsg, 1500);
+}
+
+void FriendFinderModule::deletePlace(int listIndex) {
+    if (listIndex < 0 || listIndex >= MAX_PLACES) return;
+    if (places_[listIndex].used) {
+        places_[listIndex] = {}; // Clear the struct
+        savePlaces();
+    }
+}
+
+void FriendFinderModule::startTrackingPlace(int listIndex) {
+    if (listIndex < 0 || listIndex >= MAX_PLACES || !places_[listIndex].used) {
+        screen->showSimpleBanner("Invalid place selected", 1200);
+        return;
+    }
+    const auto& place = places_[listIndex];
+    LOG_INFO("[FriendFinder] Starting tracking session for place: %s", place.name);
+    
+    targetLat_i = place.latitude_i;
+    targetLon_i = place.longitude_i;
+    strncpy(targetName, place.name, sizeof(targetName));
+    
+    currentState = FriendFinderState::TRACKING_PLACE;
+    previousDistance = -1.0f;
+    activateHighGpsMode();
+    raiseUIEvent(UIFrameEvent::Action::REGENERATE_FRAMESET, true);
 }
 
 int FriendFinderModule::findFriend(uint32_t node) const {
@@ -483,12 +563,17 @@ int FriendFinderModule::handleInputEvent(const InputEvent *ev)
 
    if (currentState == FriendFinderState::TRACKING_TARGET ||
         currentState == FriendFinderState::BEING_TRACKED ||
-        currentState == FriendFinderState::TRACKING_SPOOFED_TARGET)
+        currentState == FriendFinderState::TRACKING_SPOOFED_TARGET ||
+        currentState == FriendFinderState::TRACKING_PLACE)
     {
         if (isSelect) {
             if (currentState == FriendFinderState::TRACKING_SPOOFED_TARGET) {
                 graphics::menuHandler::menuQueue = graphics::menuHandler::friend_finder_spoof_session_menu;
-            } else {
+            } else if (currentState == FriendFinderState::TRACKING_PLACE) {
+                // For now, use the same simple menu as the spoof test
+                graphics::menuHandler::menuQueue = graphics::menuHandler::friend_finder_spoof_session_menu;
+            }
+             else {
                 previousState = currentState;
                 graphics::menuHandler::menuQueue = graphics::menuHandler::friend_finder_session_menu;
             }
@@ -496,7 +581,7 @@ int FriendFinderModule::handleInputEvent(const InputEvent *ev)
             return 1;
         }
         if (isBack) {
-            endSession(currentState != FriendFinderState::TRACKING_SPOOFED_TARGET);
+            endSession(currentState != FriendFinderState::TRACKING_SPOOFED_TARGET && currentState != FriendFinderState::TRACKING_PLACE);
             return 1;
         }
         return 0;
@@ -574,6 +659,7 @@ int32_t FriendFinderModule::runOnce()
     switch (currentState) {
     case FriendFinderState::COMPASS_SCREEN:
     case FriendFinderState::TRACKING_SPOOFED_TARGET:
+    case FriendFinderState::TRACKING_PLACE:
 #if HAS_SCREEN
         if (shouldDraw()) raiseUIEvent(UIFrameEvent::Action::REDRAW_ONLY);
 #endif
@@ -1153,6 +1239,25 @@ void FriendFinderModule::drawFrame(OLEDDisplay *display, OLEDDisplayUiState *sta
     const int16_t W = display->getWidth();
     const int16_t H = display->getHeight();
 
+    if (currentState == FriendFinderState::TRACKING_PLACE) {
+        if (!gpsStatus->getHasLock()) {
+            display->setTextAlignment(TEXT_ALIGN_CENTER_BOTH);
+            display->setFont(FONT_SMALL);
+            display->drawString(x + W / 2, y + H / 2, "Tracking Place:\nWaiting for local GPS...");
+            return;
+        }
+
+        // Create a temporary peer data structure to pass to the drawing function
+        meshtastic_FriendFinder fakePeerData = meshtastic_FriendFinder_init_default;
+        fakePeerData.latitude_i = targetLat_i;
+        fakePeerData.longitude_i = targetLon_i;
+        fakePeerData.battery_level = 0; // Not applicable
+
+        this->drawSessionPage(display, x, y, W, H, targetName, fakePeerData,
+                        true, gpsStatus->getLatitude(), gpsStatus->getLongitude(), 1, millis());
+        return;
+    }
+    
     if (currentState == FriendFinderState::TRACKING_SPOOFED_TARGET) {
         if (!gpsStatus->getHasLock()) {
             display->setTextAlignment(TEXT_ALIGN_CENTER_BOTH);
@@ -1161,31 +1266,58 @@ void FriendFinderModule::drawFrame(OLEDDisplay *display, OLEDDisplayUiState *sta
             return;
         }
 
-        // 1. Get our current position
-        const int32_t myLat = gpsStatus->getLatitude();
-        const int32_t myLon = gpsStatus->getLongitude();
-
-        // 2. Calculate the fake peer's position
+        // --- Spoof Test Self-Contained Drawing Logic ---
         const char* peerName = "Error";
-        float bearing = 0.0f;
+        float trueBearingDeg = 0.0f;
         switch(spoofedDirection) {
-            case 0: peerName = "North Target"; bearing = 0.0f; break;
-            case 1: peerName = "East Target"; bearing = 90.0f; break;
-            case 2: peerName = "South Target"; bearing = 180.0f; break;
-            case 3: peerName = "West Target"; bearing = 270.0f; break;
+            case 0: peerName = "North Target"; trueBearingDeg = 0.0f; break;
+            case 1: peerName = "East Target";  trueBearingDeg = 90.0f; break;
+            case 2: peerName = "South Target"; trueBearingDeg = 180.0f; break;
+            case 3: peerName = "West Target";  trueBearingDeg = 270.0f; break;
         }
-        int32_t peerLat, peerLon;
-        calculateDestination(myLat, myLon, bearing, 1000.0, peerLat, peerLon); // Use the new helper
 
-        // 3. Create fake peer data
-        meshtastic_FriendFinder fakePeerData = meshtastic_FriendFinder_init_default;
-        fakePeerData.latitude_i = peerLat;
-        fakePeerData.longitude_i = peerLon;
-        fakePeerData.battery_level = 100;
+        // This block is now a simplified version of drawSessionPage, using the perfect bearing
+        display->setFont(FONT_SMALL);
+        char titleBuf[48];
+        snprintf(titleBuf, sizeof(titleBuf), "Tracking: %s", peerName);
+        display->setTextAlignment(TEXT_ALIGN_CENTER);
+        display->drawString(x + W / 2, y, titleBuf);
 
-        // 4. Call the standard drawing function with our fake data
-        this->drawSessionPage(display, x, y, W, H, peerName, fakePeerData,
-                        true, myLat, myLon, 1, millis());
+        const float heading = magnetometerModule->getHeading();
+        const float headingRad = heading * M_PI / 180.0f;
+        float relativeBearingRad = (trueBearingDeg * M_PI / 180.0f) - headingRad;
+
+        const int headerH = FONT_HEIGHT_SMALL;
+        const int footerH = FONT_HEIGHT_SMALL;
+        const int contentH = H - headerH - footerH;
+        const int cy = y + headerH + (contentH / 2) + 3;
+        const int cx = x + W / 2;
+
+        const float arrowSize = (float)contentH * 0.45f;
+        const float arrowWidth = arrowSize * 0.5f;
+
+        const float sin_a = sinf(relativeBearingRad);
+        const float cos_a = cosf(relativeBearingRad);
+        
+        int16_t p1x = cx + arrowSize * sin_a;
+        int16_t p1y = cy - arrowSize * cos_a;
+        int16_t baseX = cx - (arrowSize * 0.8f) * sin_a;
+        int16_t baseY = cy + (arrowSize * 0.8f) * cos_a;
+        int16_t p2x = baseX + arrowWidth * cos_a;
+        int16_t p2y = baseY + arrowWidth * sin_a;
+        int16_t p3x = baseX - arrowWidth * cos_a;
+        int16_t p3y = baseY - arrowWidth * sin_a;
+
+        display->fillTriangle(p1x, p1y, p2x, p2y, p3x, p3y);
+
+        // Footer
+        const int footerY = y + H - FONT_HEIGHT_SMALL;
+        display->setTextAlignment(TEXT_ALIGN_LEFT);
+        display->drawString(x + 2, footerY, "1000m");
+        display->setTextAlignment(TEXT_ALIGN_CENTER);
+        display->drawString(x + W / 2, footerY, "100%");
+        display->setTextAlignment(TEXT_ALIGN_RIGHT);
+        display->drawString(x + W - 2, footerY, "Spoof");
         return;
     }
 
@@ -1280,5 +1412,6 @@ bool FriendFinderModule::shouldDraw()
            currentState == FriendFinderState::AWAITING_CONFIRMATION ||
            currentState == FriendFinderState::AWAITING_FINAL_ACCEPTANCE ||
            currentState == FriendFinderState::COMPASS_SCREEN ||
-           currentState == FriendFinderState::TRACKING_SPOOFED_TARGET;
+           currentState == FriendFinderState::TRACKING_SPOOFED_TARGET ||
+           currentState == FriendFinderState::TRACKING_PLACE;
 }

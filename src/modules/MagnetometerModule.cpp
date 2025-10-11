@@ -2,8 +2,9 @@
 #include <math.h>
 
 // Use the already-started system I2C instances
-extern TwoWire Wire;   // I2C0  (SDA=41, SCL=42)
-extern TwoWire Wire1;  // I2C1  (SDA=17, SCL=18)
+// Pin numbers are defined by the board variant
+extern TwoWire Wire;   // I2C0
+extern TwoWire Wire1;  // I2C1
 
 MagnetometerModule *magnetometerModule = nullptr;
 
