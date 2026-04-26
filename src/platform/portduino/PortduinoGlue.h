@@ -47,6 +47,8 @@ struct pinMapping {
 
 extern std::ofstream traceFile;
 extern Ch341Hal *ch341Hal;
+extern uint32_t friendFinderCliNode;
+extern bool friendFinderCliAutoAccept;
 int initGPIOPin(int pinNum, std::string gpioChipname, int line);
 bool loadConfig(const char *configPath);
 static bool ends_with(std::string_view str, std::string_view suffix);

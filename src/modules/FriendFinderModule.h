@@ -104,6 +104,11 @@ public:
     void acceptPairingRequest();
     void rejectPairingRequest();
 
+    // Headless/CLI pairing support for meshtasticd
+    void beginPairingHeadless();
+    void setAutoAcceptPairing(bool enabled);
+    bool isAutoAcceptPairingEnabled() const;
+
 private:
     // -------- persist friends --------
     FriendRecord friends_[MAX_FRIENDS]{};
@@ -140,6 +145,11 @@ private:
     uint32_t          pairingCandidateNodeNum = 0;
     std::vector<uint32_t> rejectedPeers;
     static constexpr uint32_t PAIRING_WINDOW_MS = 30000;
+
+    // Headless/CLI pairing
+    bool              autoAcceptPairing = false;
+    uint32_t          headlessPairingStartTime = 0;
+    static constexpr uint32_t HEADLESS_PAIRING_TIMEOUT_MS = 60000;
 
     // GPS high-power mode management
     bool isGpsHighPower = false;

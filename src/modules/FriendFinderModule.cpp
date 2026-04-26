@@ -341,6 +341,36 @@ void FriendFinderModule::beginPairing()
     lastSentPacketTime = millis();
 }
 
+void FriendFinderModule::beginPairingHeadless()
+{
+    LOG_INFO("[FriendFinder] Headless pairing initiated (will auto-accept for %u ms)", HEADLESS_PAIRING_TIMEOUT_MS);
+    pairingWindowOpen = true;
+    headlessPairingStartTime = millis();
+    pairingWindowExpiresAt = millis() + HEADLESS_PAIRING_TIMEOUT_MS;
+    currentState = FriendFinderState::PAIRING_DISCOVERY;
+    pairingCandidateNodeNum = 0;
+    rejectedPeers.clear();
+    autoAcceptPairing = true;
+
+    sendFriendFinderPacket(NODENUM_BROADCAST, meshtastic_FriendFinder_RequestType_REQUEST, 1);
+    lastSentPacketTime = millis();
+}
+
+void FriendFinderModule::setAutoAcceptPairing(bool enabled)
+{
+    autoAcceptPairing = enabled;
+    if (enabled) {
+        LOG_INFO("[FriendFinder] Auto-accept pairing enabled");
+    } else {
+        LOG_INFO("[FriendFinder] Auto-accept pairing disabled");
+    }
+}
+
+bool FriendFinderModule::isAutoAcceptPairingEnabled() const
+{
+    return autoAcceptPairing;
+}
+
 void FriendFinderModule::showConfirmationPrompt(uint32_t fromNode)
 {
     if (currentState != FriendFinderState::PAIRING_DISCOVERY) return;
@@ -706,6 +736,13 @@ bool FriendFinderModule::handleReceivedProtobuf(const meshtastic_MeshPacket &mp,
     switch (ff->request_type) {
     case meshtastic_FriendFinder_RequestType_REQUEST: {
         if (currentState == FriendFinderState::PAIRING_DISCOVERY) {
+            if (autoAcceptPairing) {
+                LOG_INFO("[FriendFinder] Headless mode: auto-accepting pairing from 0x%08x", from);
+                pairingCandidateNodeNum = from;
+                currentState = FriendFinderState::AWAITING_FINAL_ACCEPTANCE;
+                sendFriendFinderPacket(from, meshtastic_FriendFinder_RequestType_ACCEPT);
+                return true;
+            }
             showConfirmationPrompt(from);
             return true;
         }

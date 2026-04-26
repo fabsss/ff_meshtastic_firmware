@@ -964,6 +964,22 @@ void setup()
     // Now that the mesh service is created, create any modules
     setupModules();
 
+#if ARCH_PORTDUINO
+    // Handle CLI-based Friend Finder pairing for meshtasticd
+    extern uint32_t friendFinderCliNode;
+    extern bool friendFinderCliAutoAccept;
+    extern FriendFinderModule *friendFinderModule;
+
+    if (friendFinderCliNode != 0 && friendFinderModule != nullptr) {
+        if (friendFinderCliAutoAccept) {
+            friendFinderModule->setAutoAcceptPairing(true);
+            LOG_INFO("[CLI] Friend Finder auto-accept enabled");
+        }
+        friendFinderModule->beginPairingHeadless();
+        LOG_INFO("[CLI] Friend Finder pairing initiated for node 0x%08x", friendFinderCliNode);
+    }
+#endif
+
     // warn the user about a low entropy key
     if (nodeDB->keyIsLowEntropy && !nodeDB->hasWarned) {
         LOG_WARN(LOW_ENTROPY_WARNING);

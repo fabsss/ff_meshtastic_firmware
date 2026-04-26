@@ -34,6 +34,8 @@ char *configPath = nullptr;
 char *optionMac = nullptr;
 bool verboseEnabled = false;
 bool yamlOnly = false;
+uint32_t friendFinderCliNode = 0;
+bool friendFinderCliAutoAccept = false;
 
 const char *argp_program_version = optstr(APP_VERSION);
 
@@ -76,6 +78,16 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state)
     case 'y':
         yamlOnly = true;
         break;
+    case 'f':
+        if (sscanf(arg, "%x", &friendFinderCliNode) < 1)
+            return ARGP_ERR_UNKNOWN;
+        else
+            printf("Friend Finder CLI pairing with node: 0x%08x\n", friendFinderCliNode);
+        break;
+    case 'a':
+        friendFinderCliAutoAccept = true;
+        printf("Friend Finder auto-accept pairing enabled\n");
+        break;
     case ARGP_KEY_ARG:
         return 0;
     default:
@@ -92,6 +104,8 @@ void portduinoCustomInit()
                                            {"sim", 's', 0, 0, "Run in Simulated radio mode"},
                                            {"verbose", 'v', 0, 0, "Set log level to full debug"},
                                            {"output-yaml", 'y', 0, 0, "Output config yaml and exit"},
+                                           {"friend-finder", 'f', "NODE_ID", 0, "Friend Finder CLI pairing (hex node ID)"},
+                                           {"friend-finder-auto", 'a', 0, 0, "Auto-accept Friend Finder pairing"},
                                            {0}};
     static void *childArguments;
     static char doc[] = "Meshtastic native build.";
